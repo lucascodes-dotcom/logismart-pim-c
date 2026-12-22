@@ -9,6 +9,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 
 #define MAX_ENTREGAS 100
 #define MAX_ROTAS 10
@@ -20,16 +23,14 @@ typedef struct {
     char cliente[60];
     char destino[60];
     int rota;
-    float valorFrete;
+    int freteCentavos;
     int status; /* 0 = pendente, 1 = entregue, 2 = ocorrencia */
 } Entrega;
 
 /* Prototipos: tornam claro quais funcoes o programa possui. */
-void limparEntrada(void);
-void limparTela(void);
 void pausar(void);
 int lerInteiro(const char *mensagem, int minimo, int maximo);
-float lerFloat(const char *mensagem, float minimo);
+int lerFrete(void);
 void lerTexto(const char *mensagem, char texto[], int tamanho);
 void exibirMenu(void);
 void cadastrarEntrega(Entrega entregas[], int *quantidade);
@@ -84,69 +85,78 @@ int main(void) {
     return 0;
 }
 
-void limparEntrada(void) {
-    int caractere;
-    /* while: descarta caracteres restantes depois de uma entrada invalida. */
-    while ((caractere = getchar()) != '\n' && caractere != EOF) {
-        /* Corpo vazio: apenas consome a entrada. */
+/* Consome uma linha inteira, mesmo se ela ultrapassar a capacidade do campo. */
+static int lerLinha(const char *mensagem, char *texto, int tamanho) {
+    int c, n = 0, excedeu = 0;
+    fputs(mensagem, stdout);
+    fflush(stdout);
+    while ((c = getchar()) != '\n' && c != EOF) {
+        if (c == '\r') continue;
+        if (n < tamanho - 1 && c != 0) texto[n++] = (char)c;
+        else excedeu = 1;
     }
-}
-
-void limparTela(void) {
-#ifdef _WIN32
-    system("cls");
-#else
-    system("clear");
-#endif
+    if (ferror(stdin)) exit(EXIT_FAILURE);
+    if (c == EOF && n == 0 && !excedeu) exit(EXIT_SUCCESS);
+    if (excedeu) return 0;
+    while (n && isspace((unsigned char)texto[n-1])) n--;
+    texto[n] = '\0';
+    int inicio = 0;
+    while (isspace((unsigned char)texto[inicio])) inicio++;
+    memmove(texto, texto + inicio, n - inicio + 1);
+    return texto[0] != '\0';
 }
 
 void pausar(void) {
-    char tecla[2];
-    printf("\nPressione Enter para limpar a tela e voltar ao menu...");
-    fgets(tecla, sizeof(tecla), stdin);
-    limparTela();
+    char linha[2];
+    lerLinha("\nPressione Enter para voltar ao menu...", linha, sizeof linha);
 }
+
 int lerInteiro(const char *mensagem, int minimo, int maximo) {
-    int valor;
-    int itensLidos;
-
-    while (1) {
-        printf("%s", mensagem);
-        itensLidos = scanf("%d", &valor);
-        limparEntrada();
-
-        if (itensLidos != 1) {
-            printf("Entrada invalida. Digite um numero inteiro.\n");
-            continue; /* volta ao inicio do while sem executar o restante */
+    char linha[64], *fim;
+    for (;;) {
+        if (lerLinha(mensagem, linha, sizeof linha)) {
+            errno = 0;
+            long valor = strtol(linha, &fim, 10);
+            if (!errno && *fim == '\0' && valor >= minimo && valor <= maximo)
+                return (int)valor;
         }
-        if (valor < minimo || valor > maximo) {
-            printf("Digite um valor entre %d e %d.\n", minimo, maximo);
-            continue;
-        }
-        return valor;
+        printf("Digite um inteiro de %d a %d.\n", minimo, maximo);
     }
 }
 
-float lerFloat(const char *mensagem, float minimo) {
-    float valor;
-    int itensLidos;
+/* Aritmetica inteira evita erros de arredondamento na soma dos fretes. */
+static int converterCentavos(const char *p) {
+    int reais = 0, centavos = 0;
+    if (!isdigit((unsigned char)*p)) return -1;
+    while (isdigit((unsigned char)*p)) {
+        int digito = *p++ - '0';
+        if (reais > (INT_MAX - digito) / 10) return -1;
+        reais = reais * 10 + digito;
+    }
+    if (*p == ',' || *p == '.') {
+        p++;
+        if (!isdigit((unsigned char)*p)) return -1;
+        centavos = (*p++ - '0') * 10;
+        if (isdigit((unsigned char)*p)) centavos += *p++ - '0';
+    }
+    if (*p || reais > (INT_MAX - centavos) / 100) return -1;
+    return reais * 100 + centavos;
+}
 
-    while (1) {
-        printf("%s", mensagem);
-        itensLidos = scanf("%f", &valor);
-        limparEntrada();
-
-        if (itensLidos == 1 && valor >= minimo) {
-            return valor;
+int lerFrete(void) {
+    char linha[64];
+    for (;;) {
+        if (lerLinha("Valor do frete: R$ ", linha, sizeof linha)) {
+            int valor = converterCentavos(linha);
+            if (valor >= 0) return valor;
         }
-        printf("Digite um valor numerico maior ou igual a %.2f.\n", minimo);
+        puts("Frete invalido. Exemplo: 12,50 ou 12.50.");
     }
 }
 
 void lerTexto(const char *mensagem, char texto[], int tamanho) {
-    printf("%s", mensagem);
-    fgets(texto, tamanho, stdin);
-    texto[strcspn(texto, "\n")] = '\0'; /* remove a quebra de linha */
+    while (!lerLinha(mensagem, texto, tamanho))
+        printf("Preencha o campo com ate %d bytes.\n", tamanho - 1);
 }
 
 void exibirMenu(void) {
@@ -174,7 +184,7 @@ void cadastrarEntrega(Entrega entregas[], int *quantidade) {
     lerTexto("Cliente: ", nova.cliente, sizeof(nova.cliente));
     lerTexto("Destino: ", nova.destino, sizeof(nova.destino));
     nova.rota = lerInteiro("Rota (1 a 10): ", 1, MAX_ROTAS);
-    nova.valorFrete = lerFloat("Valor do frete: R$ ", 0.0f);
+    nova.freteCentavos = lerFrete();
     nova.status = 0;
 
     entregas[*quantidade] = nova;
@@ -204,8 +214,8 @@ void listarEntregas(const Entrega entregas[], int quantidade) {
     for (i = 0; i < quantidade; i++) {
         printf("Cod.: %d | Cliente: %s | Destino: %s\n",
                entregas[i].codigo, entregas[i].cliente, entregas[i].destino);
-        printf("Rota: %d | Frete: R$ %.2f | Status: %s\n\n",
-               entregas[i].rota, entregas[i].valorFrete,
+        printf("Rota: %d | Frete: R$ %d,%02d | Status: %s\n\n",
+               entregas[i].rota, entregas[i].freteCentavos / 100, entregas[i].freteCentavos % 100,
                textoStatus(entregas[i].status));
     }
 }
@@ -241,7 +251,7 @@ void exibirRelatorio(const Entrega entregas[], int quantidade) {
     int pendentes = 0;
     int entregues = 0;
     int ocorrencias = 0;
-    float faturamento = 0.0f;
+    long long faturamento = 0;
     float percentualEntregue;
 
     if (quantidade == 0) {
@@ -252,7 +262,7 @@ void exibirRelatorio(const Entrega entregas[], int quantidade) {
     for (i = 0; i < quantidade; i++) {
         if (entregas[i].status == 1) {
             entregues++;
-            faturamento += entregas[i].valorFrete;
+            faturamento += entregas[i].freteCentavos;
         } else if (entregas[i].status == 2) {
             ocorrencias++;
         } else {
@@ -267,7 +277,7 @@ void exibirRelatorio(const Entrega entregas[], int quantidade) {
     printf("Entregues: %d | Pendentes: %d | Ocorrencias: %d\n",
            entregues, pendentes, ocorrencias);
     printf("Percentual concluido: %.1f%%\n", percentualEntregue);
-    printf("Faturamento de entregas concluidas: R$ %.2f\n", faturamento);
+    printf("Faturamento de entregas concluidas: R$ %lld,%02lld\n", faturamento / 100, faturamento % 100);
 
     if (ocorrencias > 0) {
         printf("Atencao: existem ocorrencias que precisam de acompanhamento.\n");
@@ -304,9 +314,9 @@ void carregarDadosExemplo(Entrega entregas[], int *quantidade,
     int i;
     int j;
     Entrega exemplos[3] = {
-        {1001, "Mercado Central", "Sao Paulo", 1, 120.50f, 1},
-        {1002, "Farmacia Vida", "Campinas", 2, 85.00f, 0},
-        {1003, "Loja Conecta", "Santos", 3, 150.75f, 2}
+        {1001, "Mercado Central", "Sao Paulo", 1, 12050, 1},
+        {1002, "Farmacia Vida", "Campinas", 2, 8500, 0},
+        {1003, "Loja Conecta", "Santos", 3, 15075, 2}
     };
     int ocupacaoInicial[MAX_ROTAS][MAX_DIAS] = {
         {12, 10, 14, 11, 15, 6, 2},
@@ -327,8 +337,3 @@ void carregarDadosExemplo(Entrega entregas[], int *quantidade,
         }
     }
 }
-
-
-
-
-

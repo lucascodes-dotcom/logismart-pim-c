@@ -33,8 +33,9 @@ int lerInteiro(const char *mensagem, int minimo, int maximo);
 int lerFrete(void);
 void lerTexto(const char *mensagem, char texto[], int tamanho);
 void exibirMenu(void);
+void desempenhoPorRota(const Entrega entregas[], int quantidade);
 void cadastrarEntrega(Entrega entregas[], int *quantidade);
-void listarEntregas(const Entrega entregas[], int quantidade);
+void listarEntregas(const Entrega entregas[], int quantidade, int rota);
 void atualizarStatus(Entrega entregas[], int quantidade);
 void exibirRelatorio(const Entrega entregas[], int quantidade);
 void exibirMatrizOcupacao(const int ocupacao[MAX_ROTAS][MAX_DIAS]);
@@ -53,14 +54,14 @@ int main(void) {
     /* do-while: o menu aparece pelo menos uma vez. */
     do {
         exibirMenu();
-        opcao = lerInteiro("Escolha uma opcao: ", 0, 5);
+        opcao = lerInteiro("Escolha uma opcao: ", 0, 7);
 
         switch (opcao) {
             case 1:
                 cadastrarEntrega(entregas, &quantidade);
                 break;
             case 2:
-                listarEntregas(entregas, quantidade);
+                listarEntregas(entregas, quantidade, 0);
                 break;
             case 3:
                 atualizarStatus(entregas, quantidade);
@@ -70,6 +71,12 @@ int main(void) {
                 break;
             case 5:
                 exibirMatrizOcupacao(ocupacao);
+                break;
+            case 6:
+                desempenhoPorRota(entregas, quantidade);
+                break;
+            case 7:
+                listarEntregas(entregas, quantidade, lerInteiro("Rota (1 a 10): ", 1, MAX_ROTAS));
                 break;
             case 0:
                 printf("\nEncerrando o LogiSmart. Ate logo!\n");
@@ -168,6 +175,8 @@ void exibirMenu(void) {
     printf("3 - Atualizar status\n");
     printf("4 - Exibir relatorio\n");
     printf("5 - Exibir matriz de ocupacao das rotas\n");
+    puts("6 - Desempenho por rota");
+    puts("7 - Filtrar entregas por rota");
     printf("0 - Sair\n");
 }
 
@@ -201,7 +210,7 @@ const char *textoStatus(int status) {
     return "PENDENTE";
 }
 
-void listarEntregas(const Entrega entregas[], int quantidade) {
+void listarEntregas(const Entrega entregas[], int quantidade, int rota) {
     int i;
 
     if (quantidade == 0) {
@@ -210,13 +219,35 @@ void listarEntregas(const Entrega entregas[], int quantidade) {
     }
 
     printf("\n--- Entregas cadastradas ---\n");
-    /* for: percorre o vetor de entregas por indice. */
+    int exibidas = 0;
     for (i = 0; i < quantidade; i++) {
+        if (rota != 0 && entregas[i].rota != rota) continue;
+        exibidas++;
         printf("Cod.: %d | Cliente: %s | Destino: %s\n",
                entregas[i].codigo, entregas[i].cliente, entregas[i].destino);
         printf("Rota: %d | Frete: R$ %d,%02d | Status: %s\n\n",
                entregas[i].rota, entregas[i].freteCentavos / 100, entregas[i].freteCentavos % 100,
                textoStatus(entregas[i].status));
+    }
+    if (!exibidas) printf("Nenhuma entrega na rota %d.\n", rota);
+}
+
+void desempenhoPorRota(const Entrega entregas[], int quantidade) {
+    /* Cada linha e uma rota. As colunas seguem os codigos de status. */
+    int contagem[MAX_ROTAS][3] = {{0}};
+    for (int i = 0; i < quantidade; i++) {
+        contagem[entregas[i].rota - 1][entregas[i].status]++;
+    }
+    puts("\n--- Desempenho por rota ---");
+    puts("Rota | Total | Entregues | Pendentes | Ocorrencias | Sucesso");
+    for (int i = 0; i < MAX_ROTAS; i++) {
+        int pendentes = contagem[i][0];
+        int entregues = contagem[i][1];
+        int ocorrencias = contagem[i][2];
+        int total = pendentes + entregues + ocorrencias;
+        if (!total) continue;
+        printf("%4d | %5d | %9d | %9d | %11d | %6.1f%%\n",
+               i + 1, total, entregues, pendentes, ocorrencias, 100.0 * entregues / total);
     }
 }
 

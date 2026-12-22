@@ -19,6 +19,24 @@ class LogiSmart(unittest.TestCase):
         return subprocess.run([self.programa], input=entrada, text=True, timeout=3,
                               capture_output=True, check=True).stdout
 
+    def test_filtrar_rota(self):
+        saida = self.executar("7\n2\n\n7\n10\n\n0")
+        self.assertIn("Cod.: 1002", saida)
+        self.assertNotIn("Cod.: 1001", saida)
+        self.assertIn("Nenhuma entrega na rota 10", saida)
+
+    def test_desempenho_apos_atualizacao(self):
+        saida = self.executar("1\nA\nSP\n1\n0\n\n6\n\n3\n1004\n1\n\n6\n\n0")
+        linhas = [[campo.strip() for campo in linha.split("|")]
+                  for linha in saida.splitlines() if linha.startswith("   1 |")]
+        self.assertEqual(linhas, [["1", "2", "1", "1", "0", "50.0%"],
+                                  ["1", "2", "2", "0", "0", "100.0%"]])
+
+    def test_limite_de_cadastros(self):
+        saida = self.executar("1\nA\nSP\n10\n1,00\n\n" * 97 + "1\n\n4\n\n0")
+        self.assertIn("Limite de 100 entregas atingido", saida)
+        self.assertIn("Total de entregas: 100", saida)
+
     def test_fim_de_entrada(self):
         for entrada in ("", "1\n", "1\nLoja\nSP\n", "3\n1002", "2\n"):
             self.assertNotIn("cadastrada como", self.executar(entrada))
